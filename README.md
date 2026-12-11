@@ -5,6 +5,12 @@
 
 웹에서 바로 플레이: https://leoliiliy51-sudo.github.io/reversed-tarot/
 
+## 언어
+
+한국어 · 日本語 · English. 메인 메뉴 아래쪽 버튼으로 바꿀 수 있고, 처음에는 컴퓨터 언어 설정을 따라가요.
+문장은 `scripts/i18n.gd`에 모여 있어요. 코드 안 한국어 문장이 키이고, 같은 키로 `ja` / `en`을 적으면 돼요.
+규칙 설명 5쪽은 같은 파일의 `RULES`에 언어별로 따로 있어요.
+
 ## 그림 넣는 법
 
 아래 위치에 PNG를 넣으면 임시 그래픽 대신 그 그림이 자동으로 쓰여요. 코드는 안 고쳐도 돼요.
@@ -16,6 +22,7 @@
 | `art/cards/fool.png`, `magician.png`, `priestess.png`, `wheel.png`, `death.png`, `tower.png`, `moon.png`, `sun.png` | 메이저 아르카나 앞면 (정방향 기준) | 96 × 150 비율 |
 | `art/background/wall.png` | 뒷벽 | 1280 × 720 |
 | `art/background/table.png` | 테이블 | 1280 × 350 |
+| `art/ui/panel.png`, `bubble.png`, `btn_*.png` | 창 테두리, 말풍선, 버튼 (9분할로 늘어남. 모서리 30px / 16px은 그대로 유지) | 지금 파일과 같은 크기 |
 
 ## 실행 방법
 
@@ -23,7 +30,7 @@
 2. Godot을 열고 **Import** → 이 폴더의 `project.godot`을 선택해요.
 3. 오른쪽 위 ▶(F5)를 누르면 시작돼요.
 
-한글이 네모로 보이면 `Project > Project Settings > GUI > Theme > Custom Font`에 Noto Sans KR 같은 한글 폰트를 지정해 주세요.
+폰트는 Noto Sans KR/JP, Noto Serif KR/JP(OFL)를 필요한 글자만 줄여서 `fonts/`에 넣어 두었어요.
 
 ## 플레이 방법
 

@@ -4,7 +4,7 @@ extends Control
 signal used(index: int)
 signal hovered(index: int, on: bool)
 
-const FONT = preload("res://fonts/NotoSansKR-Bold.ttf")
+const FONT = preload("res://fonts/NotoSerifKR-SemiBold.ttf")
 const SUIT_COLORS := {"swords": Color("5b7fa8"), "cups": Color("a83a4f"), "wands": Color("4f8a4a"), "pentacles": Color("c9a24e")}
 
 var index := 0
@@ -70,4 +70,5 @@ func _draw() -> void:
 				var a := -PI / 2 + TAU * i / 5.0
 				var b := -PI / 2 + TAU * ((i + 2) % 5) / 5.0
 				draw_line(c + Vector2(cos(a), sin(a)) * 12, c + Vector2(cos(b), sin(b)) * 12, suit_c, 1.5)
-	draw_string(FONT, Vector2(r.position.x, r.end.y - 12), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 12, Color("3a2a18"))
+	var lines := 1 if FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x < r.size.x - 6 else 2
+	draw_multiline_string(FONT, Vector2(r.position.x + 3, r.end.y - 10 - (lines - 1) * 14), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x - 6, 12, 2, Color("3a2a18"))

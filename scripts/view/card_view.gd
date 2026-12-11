@@ -4,7 +4,8 @@ extends Node2D
 
 const W := 96.0
 const H := 150.0
-const FONT = preload("res://fonts/NotoSansKR-Bold.ttf")
+const FONT = preload("res://fonts/NotoSerifKR-SemiBold.ttf")
+const I18N = preload("res://scripts/i18n.gd")
 
 var card = null
 var face_up := false
@@ -90,7 +91,9 @@ func _draw_face(r: Rect2) -> void:
 		draw_rect(r.grow(-4), Color("8a6a2e"), false, 2)
 		draw_string(FONT, Vector2(-W / 2, -H / 2 + 22), card.numeral, HORIZONTAL_ALIGNMENT_CENTER, W, 15, Color("3a2a18"))
 		_draw_symbol(card.id)
-		draw_string(FONT, Vector2(-W / 2, H / 2 - 12), card.title, HORIZONTAL_ALIGNMENT_CENTER, W, 12 if card.title.length() > 4 else 14, Color("3a2a18"))
+		var ttl := I18N.t(card.title)
+		var nl := 1 if FONT.get_string_size(ttl, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x < W - 10 else 2
+		draw_multiline_string(FONT, Vector2(-W / 2 + 5, H / 2 - 12 - (nl - 1) * 14), ttl, HORIZONTAL_ALIGNMENT_CENTER, W - 10, 13, 2, Color("3a2a18"))
 	if card.reversed:
 		# 역방향 표시: 붉은 테두리
 		draw_rect(r.grow(1), Color("d0263f"), false, 3)
