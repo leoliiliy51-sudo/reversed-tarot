@@ -5,6 +5,7 @@ extends Control
 const Game = preload("res://scripts/game.gd")
 const AI = preload("res://scripts/ai.gd")
 const AI_STEP_DELAY := 0.9
+const BOLD_FONT = preload("res://fonts/NotoSansKR-Bold.ttf")
 
 var game
 var ai
@@ -80,6 +81,7 @@ func _build_ui() -> void:
 	deck_label = _label(root, "", 18)
 	card_label = RichTextLabel.new()
 	card_label.bbcode_enabled = true
+	card_label.add_theme_font_override("bold_font", BOLD_FONT)
 	card_label.fit_content = true
 	card_label.add_theme_font_size_override("normal_font_size", 20)
 	card_label.add_theme_font_size_override("bold_font_size", 20)
@@ -88,6 +90,7 @@ func _build_ui() -> void:
 	# 기록
 	log_box = RichTextLabel.new()
 	log_box.bbcode_enabled = true
+	log_box.add_theme_font_override("bold_font", BOLD_FONT)
 	log_box.scroll_following = true
 	log_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	log_box.add_theme_font_size_override("normal_font_size", 15)
@@ -120,6 +123,7 @@ func _build_ui() -> void:
 	overlay.add_child(ov)
 	overlay_text = RichTextLabel.new()
 	overlay_text.bbcode_enabled = true
+	overlay_text.add_theme_font_override("bold_font", BOLD_FONT)
 	overlay_text.fit_content = true
 	overlay_text.custom_minimum_size = Vector2(520, 0)
 	overlay_text.add_theme_font_size_override("normal_font_size", 18)
