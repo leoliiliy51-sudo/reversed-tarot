@@ -28,6 +28,15 @@ const STAGE_SPEECH := [
 ]
 const AI_DELAY := 0.75
 
+## 시작 전 설명 페이지: [제목, 본문(BBCode)]
+const RULE_PAGES := [
+	["역위치", "[center][font_size=20]그믐밤에만 문이 열리는 점술 살롱.[/font_size]\n\n100년 동안 한 번도 예언이 틀린 적 없는 점술사가\n당신에게 말합니다.\n\n[color=#ffd27a]\"당신은 오늘 밤, 제게 지게 될 거예요.\"[/color]\n\n판돈은 서로의 [b]운명[/b].\n지면 당신의 운명은 카드 한 장이 되어 그녀의 덱에 섞입니다.\n그 예언을 뒤집으세요.[/center]"],
+	["카드 펼치기", "장전할 때마다 [color=#ff5f7a]역방향[/color]과 [color=#ffd27a]정방향[/color] 카드가 [b]몇 장[/b] 들었는지 공개됩니다. 순서는 아무도 모릅니다.\n\n당신의 차례에 맨 위 카드를 누구의 운명으로 펼칠지 고르세요.\n\n[b]▼ 나의 운명으로[/b]\n　[color=#ffd27a]정방향[/color] → 무사. [b]한 번 더[/b] 당신 차례\n　[color=#ff5f7a]역방향[/color] → 내 촛불 하나가 꺼짐\n\n[b]▲ 그녀의 운명으로[/b]\n　[color=#ff5f7a]역방향[/color] → 그녀의 촛불 하나가 꺼짐\n　[color=#ffd27a]정방향[/color] → 아무 일 없음, 차례가 넘어감\n\n[color=#aaaaaa]왼쪽의 '이번 장전' 패에 남은 장수가 표시됩니다. 잘 세어 보세요.[/color]"],
+	["촛불과 라운드", "테이블 위 [b]촛불이 생명[/b]입니다. 아래 왼쪽이 당신, 그녀 옆이 점술사의 촛불.\n먼저 모든 촛불이 꺼진 쪽이 그 라운드를 집니다.\n\n라운드는 3번. 촛불은 각자 [b]3개 → 4개 → 5개[/b].\n[b]세 라운드를 모두 이겨야[/b] 살롱을 나갈 수 있습니다.\n한 번이라도 지면 봉인 엔딩이지만, 진 라운드부터 다시 도전할 수 있어요.\n\n[b]특별한 카드[/b]\n　XIII 죽음 — 역방향이면 피해 2\n　XIX 태양 — 정방향이면 펼친 쪽 촛불 +1\n　X 운명의 수레바퀴 — 남은 카드가 다시 섞임"],
+	["손패 (마이너 아르카나)", "장전할 때마다 오른쪽 아래에 [b]손패 카드[/b]를 받습니다. 펼치기 전에 원하는 만큼 쓸 수 있어요.\n마우스를 올리면 효과가 보이고, 누르면 사용합니다.\n\n　검의 에이스 — 맨 위 카드 방향을 몰래 봄\n　검의 8 — 상대의 다음 차례를 건너뜀\n　컵의 5 — 맨 위 카드를 펼치지 않고 버림\n　펜타클의 에이스 — 내 촛불 +1\n　[color=#ff5f7a]검의 3[/color] — 그녀를 몰아붙임 (평정 크게 하락)\n　[color=#9fd6ff]컵의 6[/color] — 그녀를 달램 (평정 회복, 내 촛불 +1)\n\n[color=#aaaaaa]점술사도 손패를 씁니다.[/color]"],
+	["점술사의 평정", "오른쪽 [b]수정구의 금빛 고리[/b]가 점술사의 평정입니다.\n\n평정이 떨어지는 때\n　· 장전마다 하는 [b]예언이 빗나갈 때[/b] (가장 크게)\n　· 그녀의 촛불이 꺼질 때\n　· 당신이 스스로 운명을 펼쳐 버텨낼 때\n\n평정이 무너질수록 그녀가 변합니다.\n　[color=#d8d0ff]균열[/color] — 손끝이 떨리고, 역방향 카드에서 멈칫하기도 함\n　[color=#b77bff]동요[/color] — [b]반칙[/b]을 시작함. 수상하면 [b]☝ 반칙이다![/b]\n　[color=#ff5577]붕괴[/color] — 장수가 가려지고, 그녀의 공격이 거세짐\n\n그녀를 무너뜨리고 이길지, 달래면서 이길지에 따라 [b]엔딩이 달라집니다[/b]."],
+]
+
 var game
 var ai
 
@@ -61,6 +70,17 @@ var overlay_title: Label
 var overlay_body: Label
 var overlay_buttons: HBoxContainer
 
+var rules_layer: CanvasLayer
+var rules_title: Label
+var rules_body: RichTextLabel
+var rules_page_label: Label
+var rules_prev: Button
+var rules_next: Button
+var rules_skip: Button
+var rules_page := 0
+var rules_first := true
+var game_started := false
+
 var queue: Array = []
 var draining := false
 var ai_busy := false
@@ -71,7 +91,8 @@ var caption_token := 0
 func _ready() -> void:
 	_build_world()
 	_build_ui()
-	_new_game()
+	_build_rules()
+	_open_rules(true)
 
 
 func _new_game() -> void:
@@ -102,6 +123,7 @@ func _build_world() -> void:
 		var c = Candle.new()
 		c.position = Vector2(300 + i * 34, 372)
 		c.scale = Vector2(0.75, 0.75)
+		c.visible = false
 		world.add_child(c)
 		opp_candles.append(c)
 	teller_hands = TellerHands.new()
@@ -112,12 +134,14 @@ func _build_world() -> void:
 	props = TableProps.new()
 	world.add_child(props)
 	current_card = CardView.new()
+	current_card.visible = false
 	current_card.position = DECK_POS
 	world.add_child(current_card)
 	for i in 5:
 		var c = Candle.new()
 		c.position = Vector2(70 + i * 48, 690)
 		c.scale = Vector2(1.15, 1.15)
+		c.visible = false
 		world.add_child(c)
 		my_candles.append(c)
 
@@ -224,6 +248,9 @@ func _build_ui() -> void:
 	btn_accuse = _button("☝  반칙이다!", Vector2(1086, 452), Vector2(170, 44), func(): _player_accuse())
 	btn_accuse.tooltip_text = "반칙을 봤다면 지적한다. 맞으면 반칙 무효 + 그녀의 촛불 −1, 틀리면 내 촛불 −1."
 	ui.add_child(btn_accuse)
+	btn_opp.visible = false
+	btn_me.visible = false
+	btn_accuse.visible = false
 
 	turn_label = Label.new()
 	turn_label.position = Vector2(1092, 408)
@@ -276,6 +303,10 @@ func _build_ui() -> void:
 	ui.add_child(overlay)
 	overlay.hide()
 
+	var help := _button("?", Vector2(1218, 14), Vector2(46, 40), func(): _open_rules(false))
+	help.tooltip_text = "규칙 보기"
+	ui.add_child(help)
+
 
 # ── 말풍선 · 자막 ─────────────────────────────────
 
@@ -286,7 +317,7 @@ func _speak(text: String, hold := 3.2) -> void:
 	speech_label.visible_ratio = 0.0
 	speech_panel.modulate.a = 1.0
 	create_tween().tween_property(speech_label, "visible_ratio", 1.0, 0.025 * text.length())
-	await get_tree().create_timer(hold + 0.025 * text.length()).timeout
+	await get_tree().create_timer(hold + 0.025 * text.length(), false).timeout
 	if my == speech_token:
 		create_tween().tween_property(speech_panel, "modulate:a", 0.0, 0.4)
 
@@ -296,13 +327,13 @@ func _caption(text: String, hold := 2.2) -> void:
 	var my := caption_token
 	caption.text = text
 	caption_panel.modulate.a = 1.0
-	await get_tree().create_timer(hold).timeout
+	await get_tree().create_timer(hold, false).timeout
 	if my == caption_token:
 		create_tween().tween_property(caption_panel, "modulate:a", 0.0, 0.4)
 
 
 func _wait(sec: float) -> void:
-	await get_tree().create_timer(sec).timeout
+	await get_tree().create_timer(sec, false).timeout
 
 
 func _shake(strength := 10.0) -> void:
@@ -676,3 +707,95 @@ func _fill_ending() -> void:
 	var e: Dictionary = Game.ENDINGS[game.ending]
 	overlay_title.text = "— %s —" % e.name
 	overlay_body.text = "%s\n\n최종 평정 %d · 컵의 6 사용 %d회" % [e.text, game.composure, game.cups6_used]
+
+
+# ── 시작 전 설명 ──────────────────────────────────
+
+func _build_rules() -> void:
+	rules_layer = CanvasLayer.new()
+	rules_layer.layer = 3
+	rules_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(rules_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.03, 0.02, 0.05, 0.86)
+	dim.size = Vector2(1280, 720)
+	rules_layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(Color(0.07, 0.05, 0.1, 0.97), Color("c9a24e"), 14))
+	panel.position = Vector2(250, 60)
+	panel.custom_minimum_size = Vector2(780, 600)
+	rules_layer.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	panel.add_child(box)
+	rules_title = Label.new()
+	rules_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rules_title.add_theme_font_override("font", FONT_BOLD)
+	rules_title.add_theme_font_size_override("font_size", 34)
+	rules_title.add_theme_color_override("font_color", Color("ffd27a"))
+	box.add_child(rules_title)
+	rules_body = RichTextLabel.new()
+	rules_body.bbcode_enabled = true
+	rules_body.custom_minimum_size = Vector2(740, 440)
+	rules_body.scroll_active = false
+	rules_body.add_theme_font_override("bold_font", FONT_BOLD)
+	rules_body.add_theme_font_size_override("normal_font_size", 18)
+	rules_body.add_theme_font_size_override("bold_font_size", 18)
+	rules_body.add_theme_constant_override("line_separation", 6)
+	box.add_child(rules_body)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	rules_skip = _button("건너뛰기", Vector2.ZERO, Vector2(130, 44), func(): _close_rules())
+	row.add_child(rules_skip)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+	rules_page_label = Label.new()
+	rules_page_label.add_theme_color_override("font_color", Color(1, 1, 1, 0.5))
+	rules_page_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(rules_page_label)
+	rules_prev = _button("◀ 이전", Vector2.ZERO, Vector2(120, 44), func(): _show_rule_page(rules_page - 1))
+	row.add_child(rules_prev)
+	rules_next = _button("다음 ▶", Vector2.ZERO, Vector2(150, 44), func(): _next_rule_page())
+	row.add_child(rules_next)
+	rules_layer.hide()
+
+
+func _open_rules(first: bool) -> void:
+	rules_first = first
+	tooltip.hide()
+	rules_layer.show()
+	if game_started:
+		get_tree().paused = true
+	_show_rule_page(0)
+
+
+func _show_rule_page(i: int) -> void:
+	rules_page = clampi(i, 0, RULE_PAGES.size() - 1)
+	var page: Array = RULE_PAGES[rules_page]
+	rules_title.text = page[0]
+	rules_body.text = page[1]
+	rules_page_label.text = "%d / %d" % [rules_page + 1, RULE_PAGES.size()]
+	rules_prev.disabled = rules_page == 0
+	var last := rules_page == RULE_PAGES.size() - 1
+	if last:
+		rules_next.text = "게임 시작" if rules_first else "돌아가기"
+	else:
+		rules_next.text = "다음 ▶"
+	rules_skip.text = "건너뛰기" if rules_first else "닫기"
+
+
+func _next_rule_page() -> void:
+	if rules_page == RULE_PAGES.size() - 1:
+		_close_rules()
+	else:
+		_show_rule_page(rules_page + 1)
+
+
+func _close_rules() -> void:
+	rules_layer.hide()
+	get_tree().paused = false
+	if not game_started:
+		game_started = true
+		_new_game()
