@@ -78,8 +78,24 @@ var rules_prev: Button
 var rules_next: Button
 var rules_skip: Button
 var rules_page := 0
-var rules_first := true
-var game_started := false
+## first: 처음 시작 전 / menu: 메인 메뉴에서 / pause: 게임 중 메뉴에서
+var rules_mode := "first"
+var in_game := false
+var gen := 0
+var menu_layer: CanvasLayer
+var menu_root: Control
+var endings_panel: PanelContainer
+var endings_box: VBoxContainer
+var pause_layer: CanvasLayer
+var menu_btn: Button
+const SAVE_PATH := "user://save.cfg"
+const ENDING_ORDER := ["seal", "release", "reversed", "resonance"]
+const ENDING_HINTS := {
+	"seal": "한 라운드라도 지면…",
+	"release": "평정을 지켜 준 채로 이기면…",
+	"reversed": "그녀를 끝까지 무너뜨리고 이기면…",
+	"resonance": "그녀를 여러 번 달래며 이기면…",
+}
 
 var queue: Array = []
 var draining := false
@@ -92,10 +108,16 @@ func _ready() -> void:
 	_build_world()
 	_build_ui()
 	_build_rules()
-	_open_rules(true)
+	_build_pause()
+	_build_menu()
+	_reset_world()
+	_show_menu()
 
 
 func _new_game() -> void:
+	gen += 1
+	draining = false
+	ai_busy = false
 	queue.clear()
 	game = Game.new()
 	ai = AI.new(game.rng)
@@ -303,9 +325,9 @@ func _build_ui() -> void:
 	ui.add_child(overlay)
 	overlay.hide()
 
-	var help := _button("?", Vector2(1218, 14), Vector2(46, 40), func(): _open_rules(false))
-	help.tooltip_text = "규칙 보기"
-	ui.add_child(help)
+	menu_btn = _button("≡  메뉴", Vector2(1150, 14), Vector2(114, 40), func(): _open_pause())
+	ui.add_child(menu_btn)
+	menu_btn.visible = false
 
 
 # ── 말풍선 · 자막 ─────────────────────────────────
@@ -393,23 +415,31 @@ func _on_event(kind: String, data: Dictionary) -> void:
 
 
 func _on_changed() -> void:
-	if not draining and queue.is_empty():
+	if in_game and not draining and queue.is_empty():
 		_sync()
 		_after_idle()
 
 
 func _drain() -> void:
+	if not in_game:
+		queue.clear()
+		return
+	var my_gen := gen
 	draining = true
 	_sync_controls()
 	while not queue.is_empty():
 		var e: Array = queue.pop_front()
 		await _play(e[0], e[1])
+		if my_gen != gen:
+			return
 	draining = false
 	_sync()
 	_after_idle()
 
 
 func _after_idle() -> void:
+	if not in_game:
+		return
 	if game.phase != "playing":
 		_show_overlay()
 		return
@@ -419,8 +449,11 @@ func _after_idle() -> void:
 
 func _ai_step() -> void:
 	ai_busy = true
+	var my_gen := gen
 	_sync_controls()
 	await _wait(AI_DELAY)
+	if my_gen != gen or not in_game:
+		return
 	var action: Dictionary = ai.next_action(game)
 	ai_busy = false
 	if action.is_empty():
@@ -695,9 +728,13 @@ func _show_overlay() -> void:
 				overlay.hide()
 				game.retry_round()))
 			overlay_buttons.add_child(_button("처음부터", Vector2.ZERO, Vector2(200, 48), _new_game))
+			overlay_buttons.add_child(_button("메인 메뉴", Vector2.ZERO, Vector2(200, 48), _to_menu))
+			_record_ending(game.ending)
 		"ended":
 			_fill_ending()
 			overlay_buttons.add_child(_button("처음부터", Vector2.ZERO, Vector2(200, 48), _new_game))
+			overlay_buttons.add_child(_button("메인 메뉴", Vector2.ZERO, Vector2(200, 48), _to_menu))
+			_record_ending(game.ending)
 	overlay.modulate.a = 0.0
 	overlay.show()
 	create_tween().tween_property(overlay, "modulate:a", 1.0, 0.6)
@@ -762,12 +799,10 @@ func _build_rules() -> void:
 	rules_layer.hide()
 
 
-func _open_rules(first: bool) -> void:
-	rules_first = first
+func _open_rules(mode: String) -> void:
+	rules_mode = mode
 	tooltip.hide()
 	rules_layer.show()
-	if game_started:
-		get_tree().paused = true
 	_show_rule_page(0)
 
 
@@ -780,10 +815,10 @@ func _show_rule_page(i: int) -> void:
 	rules_prev.disabled = rules_page == 0
 	var last := rules_page == RULE_PAGES.size() - 1
 	if last:
-		rules_next.text = "게임 시작" if rules_first else "돌아가기"
+		rules_next.text = "게임 시작" if rules_mode == "first" else "돌아가기"
 	else:
 		rules_next.text = "다음 ▶"
-	rules_skip.text = "건너뛰기" if rules_first else "닫기"
+	rules_skip.text = "건너뛰기" if rules_mode == "first" else "닫기"
 
 
 func _next_rule_page() -> void:
@@ -795,7 +830,252 @@ func _next_rule_page() -> void:
 
 func _close_rules() -> void:
 	rules_layer.hide()
+	match rules_mode:
+		"first":
+			var cfg := _load_save()
+			cfg.set_value("progress", "seen_rules", true)
+			cfg.save(SAVE_PATH)
+			_begin_game()
+		"menu":
+			_show_menu()
+		"pause":
+			pause_layer.show()
+
+
+# ── 저장 (본 엔딩, 규칙 본 적 있는지) ─────────────
+
+func _load_save() -> ConfigFile:
+	var cfg := ConfigFile.new()
+	cfg.load(SAVE_PATH)
+	return cfg
+
+
+func _record_ending(id: String) -> void:
+	var cfg := _load_save()
+	var seen: Array = cfg.get_value("progress", "endings", [])
+	if not seen.has(id):
+		seen.append(id)
+		cfg.set_value("progress", "endings", seen)
+		cfg.save(SAVE_PATH)
+
+
+# ── 메인 메뉴 ─────────────────────────────────────
+
+func _menu_button(parent: Node, text: String, cb: Callable) -> Button:
+	var b := _button(text, Vector2.ZERO, Vector2(280, 54), cb)
+	b.add_theme_font_size_override("font_size", 21)
+	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	parent.add_child(b)
+	return b
+
+
+func _build_menu() -> void:
+	menu_layer = CanvasLayer.new()
+	menu_layer.layer = 3
+	add_child(menu_layer)
+	menu_root = Control.new()
+	menu_root.size = Vector2(1280, 720)
+	menu_layer.add_child(menu_root)
+	var shade := TextureRect.new()
+	var grad := Gradient.new()
+	grad.set_color(0, Color(0.02, 0.01, 0.04, 0.92))
+	grad.set_color(1, Color(0.02, 0.01, 0.04, 0.0))
+	grad.add_point(0.45, Color(0.02, 0.01, 0.04, 0.75))
+	var gt := GradientTexture2D.new()
+	gt.gradient = grad
+	gt.fill_from = Vector2(0, 0)
+	gt.fill_to = Vector2(1, 0)
+	gt.width = 256
+	gt.height = 4
+	shade.texture = gt
+	shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	shade.stretch_mode = TextureRect.STRETCH_SCALE
+	shade.size = Vector2(1280, 720)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(shade)
+
+	var title := Label.new()
+	title.text = "역위치"
+	title.position = Vector2(86, 120)
+	title.add_theme_font_override("font", FONT_BOLD)
+	title.add_theme_font_size_override("font_size", 84)
+	title.add_theme_color_override("font_color", Color("ffd27a"))
+	title.add_theme_color_override("font_shadow_color", Color(0.8, 0.2, 0.3, 0.5))
+	title.add_theme_constant_override("shadow_offset_x", 0)
+	title.add_theme_constant_override("shadow_offset_y", 4)
+	menu_root.add_child(title)
+	var sub := Label.new()
+	sub.text = "REVERSED  ·  그믐 살롱의 타로 룰렛"
+	sub.position = Vector2(92, 232)
+	sub.add_theme_font_size_override("font_size", 18)
+	sub.add_theme_color_override("font_color", Color(0.95, 0.9, 0.8, 0.7))
+	menu_root.add_child(sub)
+
+	var col := VBoxContainer.new()
+	col.position = Vector2(86, 320)
+	col.add_theme_constant_override("separation", 14)
+	menu_root.add_child(col)
+	_menu_button(col, "▶  시작하기", _on_menu_start)
+	_menu_button(col, "◇  규칙 보기", func():
+		menu_root.hide()
+		_open_rules("menu"))
+	_menu_button(col, "★  엔딩 목록", _open_endings)
+	if not OS.has_feature("web"):
+		_menu_button(col, "×  종료", func(): get_tree().quit())
+
+	var ver := Label.new()
+	ver.text = "프로토타입 · 그림은 임시 그래픽"
+	ver.position = Vector2(90, 680)
+	ver.add_theme_font_size_override("font_size", 13)
+	ver.add_theme_color_override("font_color", Color(1, 1, 1, 0.35))
+	menu_root.add_child(ver)
+
+	endings_panel = PanelContainer.new()
+	endings_panel.add_theme_stylebox_override("panel", _style(Color(0.07, 0.05, 0.1, 0.97), Color("c9a24e"), 14))
+	endings_panel.position = Vector2(470, 110)
+	endings_panel.custom_minimum_size = Vector2(700, 0)
+	menu_root.add_child(endings_panel)
+	endings_box = VBoxContainer.new()
+	endings_box.add_theme_constant_override("separation", 14)
+	endings_panel.add_child(endings_box)
+	endings_panel.hide()
+
+
+func _show_menu() -> void:
+	endings_panel.hide()
+	menu_root.show()
+	menu_layer.show()
+
+
+func _on_menu_start() -> void:
+	endings_panel.hide()
+	menu_layer.hide()
+	if _load_save().get_value("progress", "seen_rules", false):
+		_begin_game()
+	else:
+		_open_rules("first")
+
+
+func _open_endings() -> void:
+	for ch in endings_box.get_children():
+		endings_box.remove_child(ch)
+		ch.queue_free()
+	var seen: Array = _load_save().get_value("progress", "endings", [])
+	var head := Label.new()
+	head.text = "엔딩 목록   %d / %d" % [seen.size(), ENDING_ORDER.size()]
+	head.add_theme_font_override("font", FONT_BOLD)
+	head.add_theme_font_size_override("font_size", 26)
+	head.add_theme_color_override("font_color", Color("ffd27a"))
+	endings_box.add_child(head)
+	for id in ENDING_ORDER:
+		var e: Dictionary = Game.ENDINGS[id]
+		var name_l := Label.new()
+		name_l.add_theme_font_override("font", FONT_BOLD)
+		name_l.add_theme_font_size_override("font_size", 20)
+		var body := Label.new()
+		body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		body.custom_minimum_size = Vector2(660, 0)
+		body.add_theme_font_size_override("font_size", 16)
+		if seen.has(id):
+			name_l.text = "★ %s" % e.name
+			name_l.add_theme_color_override("font_color", Color("f3e7c8"))
+			body.text = e.text
+			body.add_theme_color_override("font_color", Color(1, 1, 1, 0.75))
+		else:
+			name_l.text = "☆ ???"
+			name_l.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
+			body.text = ENDING_HINTS[id]
+			body.add_theme_color_override("font_color", Color(1, 1, 1, 0.4))
+		endings_box.add_child(name_l)
+		endings_box.add_child(body)
+	var close := _button("닫기", Vector2.ZERO, Vector2(140, 44), func(): endings_panel.hide())
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	endings_box.add_child(close)
+	endings_panel.show()
+
+
+func _begin_game() -> void:
+	menu_layer.hide()
+	in_game = true
+	props.visible = true
+	menu_btn.visible = true
+	_new_game()
+
+
+func _to_menu() -> void:
 	get_tree().paused = false
-	if not game_started:
-		game_started = true
-		_new_game()
+	pause_layer.hide()
+	in_game = false
+	gen += 1
+	queue.clear()
+	draining = false
+	ai_busy = false
+	overlay.hide()
+	_reset_world()
+	_show_menu()
+
+
+func _reset_world() -> void:
+	for c in opp_candles + my_candles:
+		c.visible = false
+	current_card.visible = false
+	props.visible = false
+	teller.set_stage(0)
+	teller_hands.stage = 0
+	tint.color = STAGE_TINT[0]
+	crystal.set_composure(100, 0)
+	for ch in hand_box.get_children():
+		hand_box.remove_child(ch)
+		ch.queue_free()
+	btn_opp.visible = false
+	btn_me.visible = false
+	btn_accuse.visible = false
+	menu_btn.visible = false
+	tooltip.hide()
+	speech_panel.modulate.a = 0
+	caption_panel.modulate.a = 0
+	round_label.text = ""
+	turn_label.text = ""
+
+
+# ── 게임 중 메뉴 ──────────────────────────────────
+
+func _build_pause() -> void:
+	pause_layer = CanvasLayer.new()
+	pause_layer.layer = 3
+	pause_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(pause_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.01, 0.04, 0.75)
+	dim.size = Vector2(1280, 720)
+	pause_layer.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _style(Color(0.07, 0.05, 0.1, 0.97), Color("c9a24e"), 14))
+	panel.position = Vector2(480, 200)
+	pause_layer.add_child(panel)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 14)
+	panel.add_child(col)
+	var t := Label.new()
+	t.text = "일시 정지"
+	t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	t.add_theme_font_override("font", FONT_BOLD)
+	t.add_theme_font_size_override("font_size", 28)
+	t.add_theme_color_override("font_color", Color("ffd27a"))
+	col.add_child(t)
+	_menu_button(col, "▶  계속하기", func():
+		pause_layer.hide()
+		get_tree().paused = false)
+	_menu_button(col, "◇  규칙 보기", func():
+		pause_layer.hide()
+		_open_rules("pause"))
+	_menu_button(col, "◆  메인 메뉴로", _to_menu)
+	pause_layer.hide()
+
+
+func _open_pause() -> void:
+	if not in_game:
+		return
+	tooltip.hide()
+	get_tree().paused = true
+	pause_layer.show()
