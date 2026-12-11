@@ -3,6 +3,8 @@ extends RefCounted
 
 signal log_added(text: String)
 signal changed
+## 화면 연출용 이벤트. kind별 data는 각 emit 위치 참고.
+signal event(kind: String, data: Dictionary)
 
 const Card = preload("res://scripts/card.gd")
 
@@ -253,6 +255,7 @@ func new_load() -> void:
 	else:
 		prediction = -1
 		say("점술사는 더 이상 예언하지 않는다.")
+	event.emit("load", {"rev": rev_n, "up": n - rev_n, "prediction": prediction})
 	_deal()
 	turn = "player"
 	_on_turn_start("player")
@@ -273,10 +276,12 @@ func _deal() -> void:
 			got.append(ITEMS[id].name)
 		if actor == "player" and not got.is_empty():
 			say("손패에 들어온 카드: %s" % ", ".join(got))
+		event.emit("deal", {"actor": actor, "count": got.size()})
 
 
 func _end_load() -> void:
 	if prediction >= 0:
+		event.emit("prediction", {"hit": player_lost_this_load >= prediction})
 		if player_lost_this_load < prediction:
 			change_composure(COMPOSURE_MISS, "예언이 빗나갔다! (예언 %d, 실제 %d)" % [prediction, player_lost_this_load])
 		else:
@@ -291,7 +296,9 @@ func change_composure(delta: int, reason: String) -> void:
 	composure = clampi(composure + delta, 0, 100)
 	say("%s [color=#888888](평정 %+d → %d)[/color]" % [reason, delta, composure])
 	var after := stage()
+	event.emit("composure", {"delta": delta, "value": composure})
 	if after != before:
+		event.emit("stage", {"stage": after})
 		say("[color=#ff9a9a][b]〈%s〉[/b] %s[/color]" % [STAGE_NAMES[after], STAGE_LINES[after]])
 
 
@@ -304,6 +311,7 @@ func _pass_turn() -> void:
 	if skip_next[nxt]:
 		skip_next[nxt] = false
 		say("%s의 차례를 건너뛴다. (검의 8)" % who(nxt))
+		event.emit("skip", {"actor": nxt})
 		nxt = turn
 	turn = nxt
 	_on_turn_start(nxt)
@@ -332,6 +340,10 @@ func use_item(actor: String, index: int) -> bool:
 	var id: String = hands[actor][index]
 	var c = top()
 	hands[actor].remove_at(index)
+	var info := {"actor": actor, "id": id}
+	if id == "ace_swords":
+		info["reversed"] = c.reversed
+	event.emit("item", info)
 	var item_name: String = ITEMS[id].name
 	match id:
 		"ace_swords":
@@ -349,6 +361,7 @@ func use_item(actor: String, index: int) -> bool:
 		"five_cups":
 			deck.pop_front()
 			_count_reveal(c)
+			event.emit("discard", {"card": c})
 			say("%s이(가) %s로 맨 위 카드를 버린다. [%s]는 %s였다." % [who(actor), item_name, c.label(), orient(c.reversed)])
 			if deck.is_empty():
 				changed.emit()
@@ -364,11 +377,13 @@ func use_item(actor: String, index: int) -> bool:
 			var cc = deck[i]
 			known[actor][cc] = cc.reversed
 			if actor == "player":
+				event.emit("foresee", {"index": i, "reversed": cc.reversed})
 				say("%s: 위에서 %d번째 카드는 [b]%s[/b]이다." % [item_name, i + 1, orient(cc.reversed)])
 			else:
 				say("점술사가 %s로 앞날을 엿본다." % item_name)
 		"ace_pentacles":
 			hp[actor] = mini(max_hp, hp[actor] + 1)
+			event.emit("heal", {"target": actor})
 			say("%s이(가) %s를 쓴다. 촛불 하나가 다시 켜진다." % [who(actor), item_name])
 		"three_swords":
 			lock_items_next = true
@@ -377,6 +392,7 @@ func use_item(actor: String, index: int) -> bool:
 			cups6_used += 1
 			cheat_block = true
 			hp.player = mini(max_hp, hp.player + 1)
+			event.emit("heal", {"target": "player"})
 			change_composure(COMPOSURE_SIX_CUPS, "%s: 따뜻한 옛 기억을 건넨다. 점술사의 어깨가 조금 풀린다." % item_name)
 	changed.emit()
 	return true
@@ -399,6 +415,7 @@ func unfold(actor: String, on_self: bool) -> void:
 	var c = deck.pop_front()
 	_count_reveal(c)
 	var target := actor if on_self else other(actor)
+	event.emit("reveal", {"actor": actor, "target": target, "card": c})
 	say("%s이(가) 카드를 [b]%s[/b]의 운명으로 펼친다 → [b][%s] %s[/b]" % [who(actor), who(target), c.label(), orient(c.reversed)])
 	var keep_turn: bool = on_self and not c.reversed
 	if c.reversed:
@@ -414,6 +431,7 @@ func unfold(actor: String, on_self: bool) -> void:
 	else:
 		if c.id == "sun":
 			hp[target] = mini(max_hp, hp[target] + 1)
+			event.emit("heal", {"target": target})
 			say("태양이 정방향으로 떠올랐다. %s의 촛불 +1." % who(target))
 		if on_self and actor == "player":
 			change_composure(COMPOSURE_BRAVE, "당신이 스스로 운명을 펼치고도 버텨내자 점술사가 눈을 가늘게 뜬다.")
@@ -421,6 +439,7 @@ func unfold(actor: String, on_self: bool) -> void:
 	if c.id == "wheel" and not deck.is_empty():
 		_shuffle(deck)
 		known = {"player": {}, "opp": {}}
+		event.emit("wheel", {})
 		say("운명의 수레바퀴가 돈다. 남은 카드가 다시 섞이고, 엿본 정보는 모두 무효가 된다.")
 	if _check_round_end():
 		changed.emit()
@@ -431,6 +450,7 @@ func unfold(actor: String, on_self: bool) -> void:
 		changed.emit()
 		return
 	if keep_turn:
+		event.emit("keep_turn", {"actor": actor})
 		say("무사하다. 차례가 이어진다.")
 	else:
 		_pass_turn()
@@ -439,6 +459,7 @@ func unfold(actor: String, on_self: bool) -> void:
 
 func _damage(target: String, dmg: int) -> void:
 	hp[target] = maxi(0, hp[target] - dmg)
+	event.emit("damage", {"target": target, "amount": dmg})
 	say("%s의 촛불 %d개가 꺼진다." % [who(target), dmg])
 	if target == "player":
 		player_lost_this_load += dmg
@@ -504,7 +525,9 @@ func _maybe_cheat() -> void:
 		hands.player.remove_at(i)
 		hands.opp.append(id)
 		cheat_last = {"type": "steal", "item": id}
-	if rng.randf() < CHEAT_TELL_CHANCE:
+	var tell := rng.randf() < CHEAT_TELL_CHANCE
+	event.emit("cheat", {"kind": kind, "tell": tell})
+	if tell:
 		if kind == "flip":
 			say("[color=#ffd27a][단서] 점술사의 손가락이 덱 위를 스치고, 카드 한 장의 모서리가 어긋나 있다…[/color]")
 		else:
@@ -527,10 +550,12 @@ func accuse() -> void:
 			hands.opp.erase(cheat_last.item)
 			if hands.player.size() < HAND_MAX:
 				hands.player.append(cheat_last.item)
+		event.emit("accuse", {"correct": true})
 		say("지적이 맞았다! 반칙이 무효가 된다.")
 		cheat_last = null
 		_damage("opp", 1)
 	else:
+		event.emit("accuse", {"correct": false})
 		say("반칙은 없었다. 섣부른 지적의 대가를 치른다.")
 		_damage("player", 1)
 	_check_round_end()

@@ -1,7 +1,21 @@
 # 역위치 (가제) — 타로 룰렛 프로토타입
 
 점술사와 마주 앉아 메이저 아르카나를 한 장씩 펼치는 1:1 운명 룰렛.
-지금 버전은 기획서의 **로직 프로토타입** 단계예요. 그림 없이 글자와 버튼만으로 규칙 전체가 돌아갑니다.
+1인칭으로 테이블을 마주 보는 화면이고, 점술사·카드·배경은 코드로 그린 **임시 그래픽**이에요.
+
+웹에서 바로 플레이: https://leoliiliy51-sudo.github.io/reversed-tarot/
+
+## 그림 넣는 법
+
+아래 위치에 PNG를 넣으면 임시 그래픽 대신 그 그림이 자동으로 쓰여요. 코드는 안 고쳐도 돼요.
+
+| 파일 | 내용 | 권장 크기 |
+| --- | --- | --- |
+| `art/fortune_teller/stage_0.png` ~ `stage_3.png` | 점술사 상반신 (평온·균열·동요·붕괴) | 가로 600, 아래쪽이 테이블에 가려짐 |
+| `art/cards/back.png` | 카드 뒷면 | 96 × 150 비율 |
+| `art/cards/fool.png`, `magician.png`, `priestess.png`, `wheel.png`, `death.png`, `tower.png`, `moon.png`, `sun.png` | 메이저 아르카나 앞면 (정방향 기준) | 96 × 150 비율 |
+| `art/background/wall.png` | 뒷벽 | 1280 × 720 |
+| `art/background/table.png` | 테이블 | 1280 × 350 |
 
 ## 실행 방법
 
@@ -30,7 +44,8 @@
 | `scripts/game.gd` | 게임 규칙 전부 (덱, 차례, 아이템, 평정, 반칙, 엔딩). 밸런스 수치는 파일 위쪽 상수에 모여 있어요 |
 | `scripts/ai.gd` | 점술사 AI |
 | `scripts/card.gd` | 카드 한 장 |
-| `scripts/main.gd` | 프로토타입 화면. 아트가 들어오면 이 파일만 새로 만들면 돼요 |
+| `scripts/main.gd` | 화면 연출 (이벤트를 받아 애니메이션으로 보여줌) |
+| `scripts/view/` | 점술사, 테이블, 카드, 촛불, 수정구 같은 화면 요소 |
 | `scenes/main.tscn` | 시작 씬 |
 | `tests/sim.gd` | 자동 대전 테스트 |
 
